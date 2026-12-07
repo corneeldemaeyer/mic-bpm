@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BPM Luisteraar</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600&family=Azeret+Mono:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* Layout: één smalle kolom, groot getal bovenaan, bediening eronder */
+:root{
+  --bg:#f2f3f7; --panel:#ffffff; --ink:#14161f; --muted:#5d6272; --line:#d9dce6;
+  --accent:#2f5bff; --accent-ink:#ffffff; --warn:#b4540a;
+  --font-body:"Archivo",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --font-num:"Azeret Mono",ui-monospace,"SF Mono",Menlo,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0e1016; --panel:#171a23; --ink:#eef0f7; --muted:#9aa0b4; --line:#2a2e3c;
+  --accent:#7d9bff; --accent-ink:#0e1016; --warn:#f0a35e; color-scheme:dark;}}
+:root[data-theme="dark"]{
+  --bg:#0e1016; --panel:#171a23; --ink:#eef0f7; --muted:#9aa0b4; --line:#2a2e3c;
+  --accent:#7d9bff; --accent-ink:#0e1016; --warn:#f0a35e; color-scheme:dark;}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+html,body{margin:0;min-height:100%}
+body{background:var(--bg);color:var(--ink);font-family:var(--font-body);line-height:1.45}
+</style>
+</head>
+<body>
+<style>
+main{max-width:520px;margin:0 auto;padding:24px 16px 40px;display:flex;flex-direction:column;gap:16px}
+h1{font-size:1rem;font-weight:600;letter-spacing:.02em;margin:0;color:var(--muted);text-wrap:balance}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px}
+.readout{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.num{font-family:var(--font-num);font-weight:700;font-size:clamp(4rem,22vw,6.5rem);line-height:1;font-variant-numeric:tabular-nums;letter-spacing:-.04em}
+.unit{font-family:var(--font-num);font-size:.9rem;color:var(--muted);margin-top:4px}
+.pulse{width:72px;height:72px;border-radius:50%;background:var(--accent);opacity:.18;flex:none}
+.pulse.on{animation:beat 1s ease-in-out infinite;opacity:1}
+@keyframes beat{0%{transform:scale(1)}12%{transform:scale(1.18)}60%,100%{transform:scale(.82);opacity:.35}}
+.keyrow{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+.klabel{color:var(--muted);font-size:.9rem}
+.kval{font-family:var(--font-num);font-weight:700;font-size:1.35rem;text-align:right}
+h2{font-size:1rem;font-weight:600;margin:0 0 12px}
+.tapbtn{width:100%;min-height:96px;font-size:1.3rem;border-radius:16px;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.tapbtn:active{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+#wheel{display:block;width:100%;max-width:380px;margin:0 auto;height:auto}
+.seg{outline:none}
+.seg path{stroke:var(--panel);stroke-width:1.5;transition:opacity .2s;cursor:pointer}
+.seg:focus-visible path{stroke:var(--ink);stroke-width:3}
+.seg text{font:700 13px var(--font-num);fill:#14161f;pointer-events:none;text-anchor:middle;dominant-baseline:central}
+.wc{font:700 26px var(--font-num);fill:var(--ink);text-anchor:middle;dominant-baseline:central}
+.wc2{font:500 11px var(--font-body);fill:var(--muted);text-anchor:middle;dominant-baseline:central}
+.wtxt{margin:12px 0 0;font-size:.95rem}
+.status{margin:12px 0 0;color:var(--muted);font-size:.95rem;min-height:1.4em}
+.status.err{color:var(--warn)}
+.meter{height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin-top:12px}
+.meter>i{display:block;height:100%;width:0;background:var(--accent);transition:width .3s}
+canvas{display:block;width:100%;height:90px;border-radius:8px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+button,.filebtn{font:inherit;font-weight:600;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:12px 16px;cursor:pointer;min-height:44px}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);flex:1 1 100%;font-size:1.05rem}
+button:focus-visible,.filebtn:focus-within{outline:3px solid var(--accent);outline-offset:2px}
+.filebtn{display:inline-flex;align-items:center;position:relative}
+.filebtn input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%}
+.small{font-size:.85rem;color:var(--muted);margin:0;text-wrap:pretty}
+.conf{font-family:var(--font-num);font-size:.85rem;color:var(--muted)}
+</style>
+<main>
+  <h1>BPM Luisteraar</h1>
+
+  <section class="card" aria-live="polite">
+    <div class="readout">
+      <div>
+        <div class="num" id="bpm">--</div>
+        <div class="unit">BPM <span class="conf" id="conf"></span></div>
+      </div>
+      <div class="pulse" id="pulse" aria-hidden="true"></div>
+    </div>
+    <div class="keyrow"><span class="klabel">Toonsoort</span><span class="kval" id="key">--</span></div>
+    <div class="meter" aria-hidden="true"><i id="prog"></i></div>
+    <p class="status" id="status">Druk op start en laat de muziek spelen.</p>
+  </section>
+
+  <section class="card">
+    <canvas id="cv" aria-label="Ritme-activiteit van de laatste seconden" role="img"></canvas>
+  </section>
+
+  <section class="card">
+    <button class="tapbtn" id="tap" type="button">Tik het tempo</button>
+    <p class="small" id="tapinfo" style="margin-top:10px">Tik op de beat. Na 2,5 seconden stilte begint een nieuwe meting.</p>
+  </section>
+
+  <section class="row">
+    <button class="primary" id="go" type="button">Start luisteren</button>
+    <button id="half" type="button" title="Halveer het getal als het dubbel zo snel geteld wordt">÷ 2</button>
+    <button id="dbl" type="button" title="Verdubbel het getal als het half zo snel geteld wordt">× 2</button>
+    <label class="filebtn">Audiobestand kiezen<input id="file" type="file" accept="audio/*"></label>
+  </section>
+
+  <section class="card">
+    <h2>Camelot-wiel</h2>
+    <svg id="wheel" viewBox="0 0 300 300" role="group" aria-label="Camelot-wiel"></svg>
+    <p class="wtxt" id="wtxt" aria-live="polite"></p>
+    <p class="small" style="margin-top:8px">Tik op een vlak om een toonsoort te kiezen. Tik nogmaals op hetzelfde vlak om weer de gedetecteerde toonsoort te volgen. Buren op het wiel (eentje links of rechts, of de andere ring met hetzelfde nummer) mixen harmonisch.</p>
+  </section>
+
+  <p class="small">Het getal verschijnt na ongeveer 6 seconden en wordt stabieler naarmate het nummer langer speelt. Klopt het getal precies half of dubbel, gebruik dan ÷ 2 of × 2. Werkt het best met een duidelijke beat en de telefoon of laptop dicht bij de speaker. Er wordt niets opgeslagen of verstuurd.</p>
+</main>
+
+<script>
+(function(){
+"use strict";
+const N=1024, HOP=512;
+const win=new Float32Array(N); for(let i=0;i<N;i++) win[i]=0.5-0.5*Math.cos(2*Math.PI*i/(N-1));
+
+function fft(re,im){
+  const n=re.length;
+  for(let i=1,j=0;i<n;i++){let bit=n>>1;for(;j&bit;bit>>=1)j^=bit;j^=bit;if(i<j){let t=re[i];re[i]=re[j];re[j]=t;t=im[i];im[i]=im[j];im[j]=t;}}
+  for(let len=2;len<=n;len<<=1){
+    const ang=-2*Math.PI/len,wr=Math.cos(ang),wi=Math.sin(ang),h=len>>1;
+    for(let i=0;i<n;i+=len){
+      let cr=1,ci=0;
+      for(let k=0;k<h;k++){
+        const a=i+k,b=a+h,tr=re[b]*cr-im[b]*ci,ti=re[b]*ci+im[b]*cr;
+        re[b]=re[a]-tr;im[b]=im[a]-ti;re[a]+=tr;im[a]+=ti;
+        const nr=cr*wr-ci*wi;ci=cr*wi+ci*wr;cr=nr;
+      }
+    }
+  }
+}
+
+const N2=16384,H2=8192,win2=new Float32Array(N2);
+for(let i=0;i<N2;i++) win2[i]=0.5-0.5*Math.cos(2*Math.PI*i/(N2-1));
+const NOTE=["C","D♭","D","E♭","E","F","F♯","G","A♭","A","B♭","B"];
+const KMAJ=[6.35,2.23,3.48,2.33,4.38,4.09,2.52,5.19,2.39,3.66,2.29,2.88];
+const KMIN=[6.33,2.68,3.52,5.38,2.60,3.53,2.54,4.75,3.98,2.69,3.34,3.17];
+function corr(a,b){let ma=0,mb=0;for(let i=0;i<12;i++){ma+=a[i];mb+=b[i];}ma/=12;mb/=12;let n=0,da=0,db=0;for(let i=0;i<12;i++){const x=a[i]-ma,y=b[i]-mb;n+=x*y;da+=x*x;db+=y*y;}return n/Math.sqrt(da*db+1e-12);}
+/* Toonsoort: vergelijk het gemiddelde toonprofiel met 24 majeur/mineur-profielen (Krumhansl-Schmuckler). */
+function detectKey(ch){
+  let tot=0;for(let i=0;i<12;i++) tot+=ch[i];
+  if(tot<1e-6) return null;
+  const sc=[];
+  for(let t=0;t<12;t++){
+    const rot=new Array(12);for(let i=0;i<12;i++) rot[i]=ch[(t+i)%12];
+    sc.push({t:t,minor:false,r:corr(rot,KMAJ)});sc.push({t:t,minor:true,r:corr(rot,KMIN)});
+  }
+  sc.sort((a,b)=>b.r-a.r);
+  const b=sc[0],cam=((7*(b.minor?b.t+3:b.t)+7)%12)+1;
+  return {name:NOTE[b.t]+(b.minor?" mineur":" majeur"),camelot:cam+(b.minor?"A":"B"),r:b.r,gap:b.r-sc[1].r};
+}
+
+/* Zet audio om in een "onset"-curve: hoeveel nieuwe energie komt er per frame bij (spectrale flux). */
+class Onset{
+  constructor(sr,maxSec,decay){
+    this.rest2=new Float32Array(0);this.chroma=new Float64Array(12);this.cn=0;this.decay=decay||0.99;
+    this.re2=new Float32Array(N2);this.im2=new Float32Array(N2);this.pcmap=new Int8Array(N2/2).fill(-1);
+    for(let k=1;k<N2/2;k++){const f=k*sr/N2;if(f>=130&&f<=2100) this.pcmap[k]=((Math.round(69+12*Math.log2(f/440))%12)+12)%12;}
+    this.sr=sr;this.fr=sr/HOP;this.maxLen=Math.ceil(this.fr*maxSec);
+    this.rest=new Float32Array(0);this.prev=new Float32Array(N/2);
+    this.re=new Float32Array(N);this.im=new Float32Array(N);
+    const bw=sr/N;this.kLo=Math.max(1,Math.floor(40/bw));this.kHi=Math.min(N/2-1,Math.floor(10000/bw));
+    this.flux=[];
+  }
+  push(s){
+    const x=new Float32Array(this.rest.length+s.length);x.set(this.rest);x.set(s,this.rest.length);
+    let pos=0;
+    while(pos+N<=x.length){
+      for(let i=0;i<N;i++){this.re[i]=x[pos+i]*win[i];this.im[i]=0;}
+      fft(this.re,this.im);
+      let f=0;
+      for(let k=this.kLo;k<=this.kHi;k++){
+        const l=Math.log(1+10*Math.hypot(this.re[k],this.im[k]));
+        const d=l-this.prev[k]; if(d>0) f+=d; this.prev[k]=l;
+      }
+      this.flux.push(f);pos+=HOP;
+    }
+    this.rest=x.slice(pos);
+    const y=new Float32Array(this.rest2.length+s.length);y.set(this.rest2);y.set(s,this.rest2.length);
+    let p2=0;
+    while(p2+N2<=y.length){
+      for(let i=0;i<N2;i++){this.re2[i]=y[p2+i]*win2[i];this.im2[i]=0;}
+      fft(this.re2,this.im2);
+      const tmp=new Float64Array(12);let sum=0;
+      for(let k=1;k<N2/2;k++){const pc=this.pcmap[k];if(pc>=0){const m=Math.sqrt(Math.hypot(this.re2[k],this.im2[k]));tmp[pc]+=m;sum+=m;}}
+      if(sum>1e-6){for(let j=0;j<12;j++) this.chroma[j]=this.chroma[j]*this.decay+tmp[j]/sum;this.cn++;}
+      p2+=H2;
+    }
+    this.rest2=y.slice(p2);
+    if(this.flux.length>this.maxLen) this.flux.splice(0,this.flux.length-this.maxLen);
+  }
+}
+
+/* Schat het tempo met autocorrelatie van de onset-curve (60-200 BPM). */
+function estimate(flux,fr){
+  const n=flux.length; if(n<fr*5) return null;
+  const w=Math.max(3,Math.round(fr*0.4)),y=new Float32Array(n),ps=new Float64Array(n+1);
+  for(let i=0;i<n;i++) ps[i+1]=ps[i]+flux[i];
+  let mean=0;
+  for(let i=0;i<n;i++){
+    const a=Math.max(0,i-w),b=Math.min(n,i+w+1),m=(ps[b]-ps[a])/(b-a);
+    y[i]=Math.max(0,flux[i]-m);mean+=y[i];
+  }
+  mean/=n;for(let i=0;i<n;i++) y[i]-=mean;
+  const maxLag=Math.min(n-1,Math.floor(fr*60/60*4)+2),r=new Float64Array(maxLag+1);
+  for(let L=0;L<=maxLag;L++){let s=0;for(let i=0;i+L<n;i++) s+=y[i]*y[i+L];r[L]=s/(n-L);}
+  if(r[0]<=1e-9) return null;
+  const at=l=>{if(l>=maxLag) return 0;const i=Math.floor(l),f=l-i;return r[i]*(1-f)+r[i+1]*f;};
+  let best=-1,bestBpm=0,sum=0,cnt=0;
+  for(let bpm=60;bpm<=200;bpm+=0.25){
+    const L=fr*60/bpm;
+    let sc=at(L)+0.5*at(2*L)+0.33*at(3*L)+0.25*at(4*L);
+    const p=Math.log2(bpm/120)/0.9; sc*=Math.exp(-0.5*p*p);
+    sum+=Math.max(sc,0);cnt++;
+    if(sc>best){best=sc;bestBpm=bpm;}
+  }
+  const conf=best/(sum/cnt+1e-9);
+  return {bpm:bestBpm,conf:conf,strength:best/r[0]};
+}
+
+const $=id=>document.getElementById(id);
+const el={key:$("key"),bpm:$("bpm"),conf:$("conf"),pulse:$("pulse"),prog:$("prog"),status:$("status"),go:$("go"),cv:$("cv"),file:$("file")};
+let ctx=null,stream=null,proc=null,src=null,onset=null,timer=null,running=false,hist=[],mult=1,lastShown=0;
+
+function setStatus(t,err){el.status.textContent=t;el.status.classList.toggle("err",!!err);}
+function show(bpm,conf){
+  if(!bpm){el.bpm.textContent="--";el.conf.textContent="";el.pulse.classList.remove("on");return;}
+  const v=bpm*mult;
+  el.bpm.textContent=v.toFixed(v<100?1:0).replace(/\.0$/,"");
+  el.conf.textContent=conf?("· zekerheid "+conf):"";
+  if(Math.abs(v-lastShown)>0.4){lastShown=v;el.pulse.style.animationDuration=(60/v).toFixed(3)+"s";}
+  el.pulse.classList.add("on");
+}
+function median(a){const s=[...a].sort((x,y)=>x-y);return s[Math.floor(s.length/2)];}
+function confLabel(c,spread){
+  if(c<1.8) return "laag";
+  if(c<2.6||spread>0.03) return "gemiddeld";
+  return "hoog";
+}
+function showKey(o){
+  const k=o.cn>=30?detectKey(o.chroma):null;
+  if(!k){el.key.textContent="--";return;}
+  setDetected(k.camelot);
+  const lbl=k.r>0.75&&k.gap>0.05?"":(k.r>0.55?" (?)":" (??)");
+  el.key.textContent=k.name+" · "+k.camelot+lbl;
+}
+function update(){
+  showKey(onset);
+  const e=estimate(onset.flux,onset.fr);
+  const have=onset.flux.length/onset.fr;
+  el.prog.style.width=Math.min(100,have/6*100)+"%";
+  if(!e){setStatus("Even luisteren… nog "+Math.max(0,Math.ceil(6-have))+" s.");draw();return;}
+  hist.push(e.bpm);if(hist.length>7) hist.shift();
+  const m=median(hist),spread=(Math.max(...hist)-Math.min(...hist))/m;
+  if(performance.now()>tapUntil) show(m,confLabel(e.conf,spread));
+  setStatus(e.conf<1.8?"Weinig duidelijke beat gehoord. Zet het geluid harder of kom dichterbij.":"Meeluisteren…");
+  draw();
+}
+function draw(){
+  const c=el.cv,dpr=window.devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;
+  if(c.width!==w*dpr){c.width=w*dpr;c.height=h*dpr;}
+  const g=c.getContext("2d");g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,h);
+  const cs=getComputedStyle(document.documentElement),line=cs.getPropertyValue("--line").trim(),acc=cs.getPropertyValue("--accent").trim();
+  g.strokeStyle=line;g.lineWidth=1;g.beginPath();g.moveTo(0,h-.5);g.lineTo(w,h-.5);g.stroke();
+  if(!onset||!onset.flux.length) return;
+  const show=Math.min(onset.flux.length,Math.round(onset.fr*6)),d=onset.flux.slice(-show);
+  const mx=Math.max(...d,1e-6);
+  g.fillStyle=acc;
+  const bw=w/Math.round(onset.fr*6);
+  for(let i=0;i<d.length;i++){
+    const bh=Math.max(1,(d[i]/mx)*(h-6));
+    g.globalAlpha=.85;g.fillRect(w-(d.length-i)*bw,h-bh,Math.max(1,bw-0.5),bh);
+  }
+  g.globalAlpha=1;
+}
+
+async function start(){
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
+    setStatus("Deze browser of weergave geeft geen toegang tot de microfoon. Open de pagina in een gewone browser via https, of kies een audiobestand.",true);return;
+  }
+  try{
+    ctx=new (window.AudioContext||window.webkitAudioContext)();
+    await ctx.resume();
+    stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+  }catch(err){
+    setStatus("Geen toegang tot de microfoon ("+(err&&err.name?err.name:"fout")+"). Sta de microfoon toe in je browser, of kies een audiobestand.",true);
+    if(ctx){ctx.close();ctx=null;}return;
+  }
+  onset=new Onset(ctx.sampleRate,14);hist=[];lastShown=0;
+  src=ctx.createMediaStreamSource(stream);
+  proc=ctx.createScriptProcessor(2048,1,1);
+  proc.onaudioprocess=e=>{onset.push(new Float32Array(e.inputBuffer.getChannelData(0)));};
+  src.connect(proc);proc.connect(ctx.destination);
+  running=true;tapUntil=0;detected=null;renderWheel();el.go.textContent="Stop";show(0);el.key.textContent="--";setStatus("Even luisteren… nog 6 s.");
+  timer=setInterval(update,500);
+}
+function stop(){
+  running=false;clearInterval(timer);
+  try{proc&&proc.disconnect();src&&src.disconnect();}catch(e){}
+  if(stream) stream.getTracks().forEach(t=>t.stop());
+  if(ctx) ctx.close();
+  ctx=stream=proc=src=null;el.go.textContent="Start luisteren";
+  setStatus("Gestopt. Het laatste resultaat blijft staan.");
+}
+el.go.addEventListener("click",()=>{running?stop():start();});
+
+function bump(f){
+  mult*=f;if(mult<0.25||mult>4) mult/=f;
+  if(performance.now()<tapUntil&&tapBpm){show(tapBpm,"");el.conf.textContent="· getikt";return;}
+  const m=hist.length?median(hist):0;if(m) show(m,el.conf.textContent.replace("· zekerheid ",""));
+  else if(fileBpm) show(fileBpm,"");
+}
+let fileBpm=0,taps=[],tapUntil=0,tapBpm=0;
+function tapHit(){
+  const t=performance.now();
+  if(taps.length&&t-taps[taps.length-1]>2500) taps=[];
+  taps.push(t);if(taps.length>9) taps.shift();
+  if(taps.length<2){$("tapinfo").textContent="Tik door op de beat…";return;}
+  let sum=0;for(let i=1;i<taps.length;i++) sum+=taps[i]-taps[i-1];
+  tapBpm=60000/(sum/(taps.length-1));mult=1;tapUntil=t+15000;
+  show(tapBpm,"");el.conf.textContent="· getikt";
+  $("tapinfo").textContent=taps.length+" tikken, gemiddeld "+tapBpm.toFixed(1)+" BPM. Start luisteren om weer automatisch te meten.";
+  setStatus("Getikt tempo.");
+}
+const tapBtn=$("tap");
+tapBtn.addEventListener("pointerdown",e=>{e.preventDefault();tapHit();});
+tapBtn.addEventListener("click",e=>{if(e.detail===0) tapHit();});
+
+/* Camelot-wiel */
+const KB=["B","F♯","D♭","A♭","E♭","B♭","F","C","G","D","A","E"];
+const KA=["A♭","E♭","B♭","F","C","G","D","A","E","B","F♯","D♭"];
+const kname=(n,l)=>(l==="A"?KA[n-1]+" mineur":KB[n-1]+" majeur");
+const NS="http://www.w3.org/2000/svg";
+const wheel=$("wheel"),segs={};let detected=null,manual=null;
+function pt(r,deg){const a=(deg-90)*Math.PI/180;return [150+r*Math.cos(a),150+r*Math.sin(a)];}
+function arc(r1,r2,d1,d2){
+  const a=pt(r2,d1),b=pt(r2,d2),c=pt(r1,d2),d=pt(r1,d1);
+  return "M"+a[0]+" "+a[1]+"A"+r2+" "+r2+" 0 0 1 "+b[0]+" "+b[1]+"L"+c[0]+" "+c[1]+"A"+r1+" "+r1+" 0 0 0 "+d[0]+" "+d[1]+"Z";
+}
+function mk(n,l){
+  const cdeg=(n%12)*30,r1=l==="B"?98:56,r2=l==="B"?140:94;
+  const g=document.createElementNS(NS,"g");g.setAttribute("class","seg");g.setAttribute("tabindex","0");g.setAttribute("role","button");
+  g.setAttribute("aria-label",n+l+", "+kname(n,l));
+  const p=document.createElementNS(NS,"path");p.setAttribute("d",arc(r1,r2,cdeg-15,cdeg+15));
+  p.setAttribute("fill","hsl("+((n*30)%360)+" 62% 70%)");
+  const t=document.createElementNS(NS,"text"),tp=pt((r1+r2)/2,cdeg);
+  t.setAttribute("x",tp[0]);t.setAttribute("y",tp[1]);t.textContent=n+l;
+  g.appendChild(p);g.appendChild(t);wheel.appendChild(g);
+  const pick=()=>{const same=manual&&manual.n===n&&manual.l===l;manual=same?null:{n:n,l:l};renderWheel();};
+  g.addEventListener("click",pick);
+  g.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();pick();}});
+  segs[n+l]=p;
+}
+for(let n=1;n<=12;n++){mk(n,"B");mk(n,"A");}
+const c1=document.createElementNS(NS,"text"),c2=document.createElementNS(NS,"text");
+c1.setAttribute("class","wc");c1.setAttribute("x",150);c1.setAttribute("y",144);
+c2.setAttribute("class","wc2");c2.setAttribute("x",150);c2.setAttribute("y",166);
+wheel.appendChild(c1);wheel.appendChild(c2);
+function renderWheel(){
+  const cur=manual||detected;
+  const compat={};
+  if(cur){
+    compat[cur.n+(cur.l==="A"?"B":"A")]=1;
+    compat[(cur.n%12+1)+cur.l]=1;compat[((cur.n+10)%12+1)+cur.l]=1;
+  }
+  for(const k in segs){
+    const p=segs[k],isSel=cur&&k===cur.n+cur.l;
+    p.setAttribute("opacity",!cur?1:isSel?1:compat[k]?0.95:0.28);
+    p.style.stroke=isSel?"var(--ink)":"";p.style.strokeWidth=isSel?"4":"";
+  }
+  if(!cur){c1.textContent="";c2.textContent="";$("wtxt").textContent="Nog geen toonsoort. Laat de app luisteren of tik op een vlak.";return;}
+  c1.textContent=cur.n+cur.l;c2.textContent=manual?"gekozen":"gehoord";
+  const list=Object.keys(compat).map(k=>{const n=parseInt(k,10),l=k.slice(-1);return k+" ("+kname(n,l)+")";});
+  $("wtxt").textContent=cur.n+cur.l+" · "+kname(cur.n,cur.l)+". Mixt goed met "+list.join(", ")+".";
+}
+function setDetected(cam){
+  const m=/^(\d+)([AB])$/.exec(cam);detected=m?{n:parseInt(m[1],10),l:m[2]}:null;renderWheel();
+}
+renderWheel();
+$("half").addEventListener("click",()=>bump(0.5));
+$("dbl").addEventListener("click",()=>bump(2));
+
+el.file.addEventListener("change",async ev=>{
+  const f=ev.target.files[0];if(!f) return;
+  if(running) stop();
+  mult=1;hist=[];fileBpm=0;tapUntil=0;detected=null;renderWheel();show(0);el.key.textContent="--";el.prog.style.width="0";
+  setStatus("Bestand analyseren…");
+  try{
+    const ac=new (window.AudioContext||window.webkitAudioContext)();
+    const buf=await ac.decodeAudioData(await f.arrayBuffer());ac.close();
+    const ch=buf.numberOfChannels,len=buf.length,mono=new Float32Array(len);
+    for(let c=0;c<ch;c++){const d=buf.getChannelData(c);for(let i=0;i<len;i++) mono[i]+=d[i]/ch;}
+    const seg=Math.min(len,Math.round(buf.sampleRate*40)),st=Math.max(0,Math.floor((len-seg)/2));
+    onset=new Onset(buf.sampleRate,45,1);
+    onset.push(mono.subarray(st,st+seg));
+    showKey(onset);
+    const e=estimate(onset.flux,onset.fr);
+    draw();el.prog.style.width="100%";
+    if(!e){setStatus("Het bestand is te kort of te stil om een tempo te bepalen.",true);return;}
+    fileBpm=e.bpm;show(e.bpm,confLabel(e.conf,0));
+    setStatus("Klaar: tempo van “"+f.name+"”.");
+  }catch(err){setStatus("Dit bestand kon niet worden gelezen. Probeer mp3, wav, m4a of ogg.",true);}
+});
+window.addEventListener("resize",draw);draw();
+})();
+</script>
+</body>
+</html>
